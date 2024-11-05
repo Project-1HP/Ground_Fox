@@ -1,0 +1,136 @@
+version: "3"
+
+services:
+  web:
+    container_name: metafox-web-frontend
+    image: bitnami/nginx
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - static_files:/app
+      - ./nginx-frontend.conf:/opt/bitnami/nginx/conf/server_blocks/app.conf
+      # - ./certs:/opt/bitnami/nginx/conf/bitnami/certs
+    networks:
+      - metafox-app-tier
+
+  backend:
+    container_name: metafox-web-backend
+    image: bitnami/nginx
+    restart: always
+    volumes:
+      - backend_files:/app:rw
+      - ./nginx-backend.conf:/opt/bitnami/nginx/conf/server_blocks/app.conf
+      # - ./certs:/opt/bitnami/nginx/conf/bitnami/certs
+    ports:
+      - "8081:8080"
+    networks:
+      - metafox-app-tier
+
+  app:
+    image: foxsystem/metafox-fpm:develop
+    container_name: metafox-app
+    restart: always
+    environment:
+      XDEBUG_TRIGGER: 0
+    volumes:
+      - backend_files:/app
+    depends_on:
+      - "database"
+      - "redis"
+      - "rabbitmq"
+    networks:
+      - metafox-app-tier
+
+  redis:
+    container_name: metafox-cache-redis
+    image: bitnami/redis:latest
+    restart: unless-stopped
+    command: /opt/bitnami/scripts/redis/run.sh --protected-mode no
+    environment:
+      - ALLOW_EMPTY_PASSWORD=yes
+    ports:
+      - "6379:6379"
+    networks:
+      - metafox-app-tier
+
+  rabbitmq:
+    container_name: metafox-queue-rabbitmq
+    image: rabbitmq:3-management
+    networks:
+      - metafox-app-tier
+
+  database:
+    image: foxsystem/postgres:13.2
+    container_name: metafox-db-postgres
+    restart: always
+    environment:
+      POSTGRES_PASSWORD: "${MFOX_DAT_PW}"
+      POSTGRES_USER: "${MFOX_DAT_USR}"
+      POSTGRES_DB: "${MFOX_DAT_DBNAME}"
+      POSTGRES_MAX_CONNECTIONS: 300
+      POSTGRES_SHARED_BUFFERS: 256MB
+    volumes:
+      - ${PWD}/data/postgres:/var/lib/postgresql
+    ports:
+      - "5432:5432"
+    networks:
+      - metafox-app-tier
+
+  queue-worker:
+    image: foxsystem/metafox-fpm:develop
+    container_name: metafox-queue-worker
+    restart: always
+    environment:
+      XDEBUG_TRIGGER: 0
+    volumes:
+      - backend_files:/app
+      - static_files:/app/storage/app/frontend_dist
+    depends_on:
+      - "database"
+      - "redis"
+      - "rabbitmq"
+      - "app"
+    networks:
+      - metafox-app-tier
+    command: ["supervisord", "-c", "/etc/supervisor/supervisord.conf"]
+
+  ## builder is optional, please refer to build-frontend.sh
+  # builder:
+  #   build:
+  #     context: docker/frontend-builder
+  #   container_name: metafox-frontend-build
+  #   restart: always
+  #   volumes:
+  #     - frontend_dev:/app
+  #     #  - static_files:/dist
+  #   ports:
+  #     - "3002:3002"
+  #   networks:
+  #     - metafox-app-tier
+
+networks:
+  metafox-app-tier:
+    driver: bridge
+
+volumes:
+  static_files:
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: "${PWD}/public_html"
+
+  backend_files:
+    driver: local
+    driver_opts:
+      type: "local"
+      o: "bind"
+      device: "${PWD}/backend"
+
+  frontend_dev:
+    driver: local
+    driver_opts:
+      type: "none"
+      o: "bind"
+      device: ${PWD}/frontend

@@ -3,3 +3,5 @@
 /docker
 /docker-compose.yml
 .env
+/data
+/public_html
