@@ -1,6 +1,8 @@
 ARG NODE_VERSION=18.17
 
 FROM node:${NODE_VERSION}
+# Add after the initial FROM statement
+RUN yarn add ethers crypto-js @ravencoin/raven-js
 
 # setup docker in docker
 RUN useradd -ms /bin/bash builder
